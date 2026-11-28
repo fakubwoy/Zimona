@@ -8,6 +8,8 @@ from sqlalchemy import or_, and_, func
 from sqlalchemy.orm import joinedload
 from werkzeug.utils import secure_filename
 from google import genai
+import mimetypes
+mimetypes.add_type('image/webp', '.webp')  # python 3.10 lacks it, so uploads were served as octet-stream
 
 # ---------- App & Config ----------
 app = Flask(__name__)
@@ -103,7 +105,7 @@ def request_entity_too_large(e):
         flash('Image is too large (max 50 MB). Please use a smaller file.', 'warning')
         return redirect(_req.referrer or url_for('admin_dashboard')), 303
     return jsonify({'error': 'File too large. Maximum upload size is 50 MB.'}), 413
-_GEMINI_MODEL = 'gemini-2.5-pro'  # Model used for all AI features
+_GEMINI_MODEL = 'gemini-2.5-flash'  # Model used for all AI features
 
 # ---------- Context Processor ----------
 @app.context_processor
@@ -1049,7 +1051,7 @@ def ai_suggest_specs():
     category = data.get('category', '')
     prompt = f"""Suggest jewellery specifications for: name="{name}", description="{desc}", category="{category}". Output only JSON object with 4-6 key-value pairs (e.g., {{"Material": "18K Gold", "Weight": "5g"}}). Use common jewellery attributes. No explanations."""
     try:
-        resp = model.generate_content(prompt, generation_config={"temperature": 0.1})
+        resp = _genai_client.models.generate_content(model=_GEMINI_MODEL, contents=prompt, config={"temperature": 0.1})
         text = resp.text.strip().replace('```json','').replace('```','')
         specs = json.loads(text)
         return jsonify(specs)
@@ -1341,6 +1343,10 @@ def uploaded_file(filename):
 def category_assets(filename):
     # FIX: Intercept category image requests and serve them from the Docker Volume
     return send_from_directory(os.path.join(app.config['UPLOAD_FOLDER'], 'categories'), filename)
+
+@app.route('/favicon.ico')
+def favicon():
+    return send_from_directory(os.path.join(_BASE_DIR, 'templates', 'assets'), 'favicon.ico')
 
 @app.route('/assets/<path:filename>')
 def assets_file(filename):
